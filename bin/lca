@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# lca: start the local coding assistant in the current folder (macOS / Linux).
+# Works offline. Uses only Ollama on 127.0.0.1 and the model chosen by setup.
+#
+#   lca                 open the assistant in the current folder (Explain mode)
+#   lca --light         use the lighter fallback model for this session
+#   lca run "question"  ask one question without the full-screen interface
+#   lca doctor          check that everything needed offline is in place
+set -euo pipefail
+
+LCA_HOME="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")")/.." && pwd)"
+STATE="$LCA_HOME/.lca"
+OLLAMA_ADDR="127.0.0.1:11434"
+
+die() { printf 'lca: %s\n' "$*" >&2; exit 1; }
+
+if [ "${1:-}" = "doctor" ]; then shift; exec "$LCA_HOME/scripts/doctor.sh" "$@"; fi
+
+[ -f "$STATE/profile.env" ] || die "setup has not been run. Run: $LCA_HOME/scripts/setup.sh (needs internet once)"
+# shellcheck disable=SC1091
+. "$STATE/profile.env"   # sets LCA_PROFILE and LCA_MODEL_TAG
+
+if [ "${1:-}" = "--light" ]; then shift; LCA_MODEL_TAG="lca-light"; fi
+
+command -v ollama >/dev/null 2>&1 || die "Ollama is not installed. Run setup while online: $LCA_HOME/scripts/setup.sh"
+command -v opencode >/dev/null 2>&1 || die "OpenCode is not installed. Run setup while online: $LCA_HOME/scripts/setup.sh"
+
+# Start Ollama on localhost if it is not already running (the macOS app may already run it).
+export OLLAMA_HOST="$OLLAMA_ADDR"
+if ! curl -fsS "http://$OLLAMA_ADDR/api/version" >/dev/null 2>&1; then
+  mkdir -p "$STATE"
+  OLLAMA_NO_CLOUD=1 nohup ollama serve >"$STATE/ollama.log" 2>&1 &
+  for _ in $(seq 1 30); do
+    curl -fsS "http://$OLLAMA_ADDR/api/version" >/dev/null 2>&1 && break
+    sleep 1
+  done
+  curl -fsS "http://$OLLAMA_ADDR/api/version" >/dev/null 2>&1 || die "could not start Ollama; see $STATE/ollama.log"
+fi
+
+# The model must already be on disk; offline we cannot download it.
+if ! curl -fsS "http://$OLLAMA_ADDR/api/show" -d "{\"model\":\"$LCA_MODEL_TAG\"}" >/dev/null 2>&1; then
+  die "model '$LCA_MODEL_TAG' is not installed. Run setup while online: $LCA_HOME/scripts/setup.sh"
+fi
+
+export LCA_MODEL="ollama/$LCA_MODEL_TAG"
+export OPENCODE_CONFIG="$LCA_HOME/config/opencode.jsonc"
+# Offline and private: no update checks, no model catalog download, no hosted
+# free models, no language-server downloads.
+export OPENCODE_DISABLE_AUTOUPDATE=1
+export OPENCODE_DISABLE_MODELS_FETCH=1
+export OPENCODE_DISABLE_FREE_MODELS=1
+export OPENCODE_DISABLE_LSP_DOWNLOAD=true
+# Do not load Claude Code's CLAUDE.md files and skills: they add prompt text the
+# small local model does not need. Project AGENTS.md files are still read.
+export OPENCODE_DISABLE_CLAUDE_CODE=1
+
+# --standalone runs a private OpenCode server for this terminal, so the settings
+# above apply and nothing is left running in the background afterwards.
+if [ "${1:-}" = "run" ]; then shift; exec opencode run --standalone "$@"; fi
+exec opencode --standalone "$@"

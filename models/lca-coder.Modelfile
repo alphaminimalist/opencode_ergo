@@ -1,0 +1,5 @@
+# Default model for 16 GB machines: MiMo-V2.6-Distill-Qwen-9B, Q4_K_M (MIT license).
+# Same weights as `mimo-v2.6:9b`; this file only fixes the context window so
+# OpenCode gets a predictable memory footprint. Creating it downloads nothing.
+FROM mimo-v2.6:9b
+PARAMETER num_ctx 32768
