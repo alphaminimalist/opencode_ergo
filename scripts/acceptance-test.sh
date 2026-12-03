@@ -39,6 +39,8 @@ cp -R "$LCA_HOME/examples/$LANG_DIR/." "$W/"
 cd "$W"
 git init -q && git add -A && git -c user.name=lca -c user.email=lca@localhost -c commit.gpgsign=false commit -qm "buggy baseline"
 if [ "$LANG_DIR" = go-average ]; then TEST_CMD="go test ./..."; else TEST_CMD="mvn -o -q -B test"; fi
+# Maven's generic help lines hide the failing assertion; leave them out of the excerpt.
+NOISE='^(Picked up|\[INFO\])|^\[ERROR\] *$|Help 1|-e switch|-X switch|dump files|For more information|individual test results'
 # OpenCode session IDs look like ses_ followed by 26 letters/digits.
 SID="ses_lcaaccept$(date +%Y%m%d%H%M%S)$(printf %03d $((RANDOM % 1000)))"
 
@@ -53,7 +55,7 @@ echo "Project copy: $W"
 echo "Session:      $SID"
 
 hr "Before: $TEST_CMD"
-$TEST_CMD 2>&1 | grep -vE "^(Picked up|\[INFO\])" | tail -8 || true
+$TEST_CMD 2>&1 | grep -vE "$NOISE" | tail -8 || true
 
 t0=$(date +%s)
 hr "Q1 (Explain mode): Why is this test failing?"
@@ -77,7 +79,7 @@ git --no-pager diff
 
 hr "After: $TEST_CMD (run by this script, not by the model)"
 set +e
-$TEST_CMD 2>&1 | grep -vE "^(Picked up)" | tail -8
+$TEST_CMD 2>&1 | grep -vE "$NOISE" | tail -8
 rc=${PIPESTATUS[0]}
 set -e
 [ "$rc" = 0 ] && echo "RESULT: tests pass" || echo "RESULT: tests still fail (exit $rc)"

@@ -80,14 +80,19 @@ quit, so follow-ups work:
 
 In both modes, test commands (`go test`, `mvn test`, `./mvnw test`, `gradle test`,
 `./gradlew test`, plus `--offline`/`-o` forms) and read-only commands (`ls`, `cat`,
-`grep`, `git status/diff/log`, ...) run without asking. Any other shell command, and
-any command that redirects output into a file (`>`), asks first. `git push` is always blocked. Answers lead with a short answer, then evidence
+`grep`, `git status/diff/log/show`, ...) run without asking, including with `2>&1` or
+`2>/dev/null`. Any other shell command asks first, and so does anything that could
+write a file or run something else: `>` or `tee`, `$(...)`, `go test -exec`,
+`git diff --output`. (A `>` inside a quoted search pattern, as in `grep "<version>"`,
+also asks: the rules cannot tell it from a redirect.) `git push` is always blocked.
+Each question is limited to 20 tool steps, so a confused model cannot loop forever. Answers lead with a short answer, then evidence
 (file, line, real output), then the fix. Ask "go deeper" for more.
 
 Other commands:
 
 ```bash
-lca --light          # use the lighter fallback model for this session
+lca --light          # use the lighter fallback model for this session (install it once
+                     #   while online: scripts/setup.sh --with-light, Windows -WithLight)
 lca run "question"   # one question, no full-screen interface (for scripts)
 lca doctor           # check everything needed offline is in place
 lca doctor ~/code/x  # ... and that project's build dependencies are cached
@@ -100,16 +105,20 @@ the strongest model that fits the rest:
 
 | Profile | When | Model (Ollama tag) | Quantization | Download | Context | Memory in use (measured) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `coder` **(default)** | 15–23 GB RAM | MiMo V2.6 Distill Qwen 9B (`mimo-v2.6:9b`) | Q4_K_M | 6.55 GB (5.63 GB weights + 0.92 GB vision projector) | 32,768 | 7.4 GB |
-| `coder-64k` | 24 GB+ RAM | same weights | Q4_K_M | same file, no extra download | 65,536 | 8.9 GB |
-| `light` (fallback) | under 15 GB RAM, or `--profile light` | Bonsai 2 9B (`bonsai-2:9b`) | ternary (Q2_0) | 3.18 GB | 32,768 | 3.7 GB |
+| `coder` **(default)** | 15–23 GB RAM | MiMo V2.6 Distill Qwen 9B (`mimo-v2.6:9b`) | Q4_K_M | 6.55 GB (5.63 GB weights + 0.92 GB image encoder) | 32,768 | 6.6 GB |
+| `coder-64k` | 24 GB+ RAM | same weights | Q4_K_M | same file, no extra download | 65,536 | 7.6 GB |
+| `light` (fallback) | under 15 GB RAM, or `--profile light` | Bonsai 2 9B (`bonsai-2:9b`) | ternary (Q2_0) | 3.18 GB (incl. 0.62 GB image encoder) | 32,768 | 3.7 GB |
 
 - Installed disk use: model as above; Ollama about 2.5 GB on Linux (includes GPU
   libraries); OpenCode about 255 MB.
 - Licenses: MiMo V2.6 is **MIT**, Bonsai 2 is **Apache 2.0**. Both allow commercial and
   freelance use. The license text ships with each model (`ollama show mimo-v2.6:9b --license`).
-- The `lca-*` names are Ollama aliases created from `models/*.Modelfile`. They share the
-  downloaded weights and only fix the context window.
+- The `lca-*` names are Ollama aliases. They share the downloaded weights (no extra
+  disk), fix the context window from `models/*.Modelfile`, and **leave out the image
+  encoder** both models ship with, which a coding assistant never uses. Measured process
+  memory with and without it: `coder` 7.44 → 6.56 GB, `coder-64k` 8.48 → 7.56 GB,
+  `light` 4.32 → 3.73 GB. If that step fails on your machine, setup falls back to the
+  plain alias and says so.
 - Thinking mode is turned off (`reasoning_effort: none`), which is several times faster
   on a laptop for the same answers on this kind of task.
 
@@ -147,8 +156,9 @@ localhost only).
 
 | Measurement | Result |
 | --- | --- |
-| Memory used by the model, `coder` profile (32k context) | 7.4 GB (`ollama ps`); peak process RSS 7.67 GB |
-| Memory used by the model, `coder-64k` | 8.9 GB |
+| Memory used by the model, `coder` profile (32k context) | 6.56 GB process RSS (7.44 GB before the image encoder was left out) |
+| Memory used by the model, `coder-64k` | 7.56 GB (was 8.48 GB) |
+| Memory used by the model, `light` | 3.73 GB (was 4.32 GB) |
 | Prompt reading speed | 44–47 tokens/s |
 | Answer writing speed | ~3.4 tokens/s |
 | First step of a session (reads ~8,000 tokens of instructions + tool definitions) | ~3 minutes |
@@ -173,13 +183,24 @@ and `go test ./...` afterwards: `ok  example.com/go-average/stats`.
 - It can misread its own evidence: on the follow-up it said the empty case "panics",
   but after the fix it returns NaN; its own test output showed no panic. Check claims
   against the output it quotes.
-- When an action is refused it may retry the same action several times.
+- When an action is refused it may retry it. The prompts now tell it not to; this has
+  not been re-measured with the real model.
+
+### Not yet verified
+
+- **Windows:** the PowerShell scripts (`setup.ps1`, `lca.ps1`, `doctor.ps1`,
+  `uninstall.ps1`, `settings.ps1`, `acceptance-test.ps1`) have never been run. Run
+  `setup.ps1 -Check`, then setup, then `python tests\run_tests.py`, and report anything odd.
+- **macOS:** the shell scripts are written for it and the Linux runs share the same code,
+  but nothing has been run on a Mac. Speed figures for Apple Silicon above are estimates.
+- **Text-only alias on Windows:** built from the file path `ollama show --modelfile`
+  prints. If it fails, setup falls back to the standard alias (0.6–0.9 GB more memory).
 
 ## Offline and privacy
 
 | What | How it is switched off |
 | --- | --- |
-| Cloud models in OpenCode | `policies`: every provider denied except `ollama` (no cloud fallback) |
+| Cloud models in OpenCode | `policies`: every provider denied except `local`, a fixed provider pointing at `http://127.0.0.1:11434/v1` (no cloud fallback) |
 | Hosted "free" OpenCode models | `OPENCODE_DISABLE_FREE_MODELS=1` + the policy above |
 | Model catalog download | `OPENCODE_DISABLE_MODELS_FETCH=1` |
 | Update checks | `OPENCODE_DISABLE_AUTOUPDATE=1`, `"update": "disable"` |
@@ -223,6 +244,22 @@ downloaded from it before"*; after one online `mvn test`, it worked offline.
 If a dependency is still missing offline, the build fails with an error like the one
 above, and the assistant is instructed to say that the cause is a missing cached
 dependency (not your code) and what to run once you are online.
+
+## Fast tests (no model needed)
+
+```bash
+tests/run-tests.sh
+```
+
+Runs the real `lca` and OpenCode against `tests/mock_ollama.py`, a scripted stand-in for
+the model, in about a minute. On Linux it runs with networking switched off. It checks
+what OpenCode actually does, not what the config says: a new session answers at once,
+follow-ups continue the session, test and read commands run (also with `2>&1`), writes
+through `>` or `tee`, hidden commands in `$(...)`, deletes and `curl` need approval,
+`git push` is refused even with `--auto`, Explain mode cannot edit, Edit mode edits only when approved, each question makes one model call
+(no extra title call), and the request sent to the model stays small (tools and size).
+Quit Ollama first (macOS: menu bar icon > Quit); the stand-in uses its port. Windows:
+`python tests\run_tests.py`.
 
 ## Acceptance test
 
@@ -293,14 +330,24 @@ scripts/acceptance-test.{sh,ps1}    end-to-end test
 scripts/uninstall.{sh,ps1}          undo setup (--purge removes everything)
 scripts/settings.{sh,ps1}           save/restore settings (~/lca-settings.json)
 examples/go-average, java-average   tiny projects with a deliberate bug
+tests/run-tests.sh, run_tests.py    fast checks of permissions and sessions (no model)
+tests/mock_ollama.py                scripted stand-in for Ollama used by those checks
 ```
 
 ## Troubleshooting
 
 - **"model ... is not installed"**: rerun setup while online.
-- **It is slow**: on CPU-only machines the first step of each session reads about 8,000
-  tokens of instructions and tool definitions (about 3 minutes on the 4-core test
-  machine). Later steps reuse that work. Close other heavy apps, or use `lca --light`.
+- **It is slow**: on CPU-only machines reading the prompt dominates. Each step sends the
+  instructions, tool definitions and conversation so far; the fixed part is kept small: about 1,800 tokens in
+  Explain mode and 2,400 in Edit mode (it was about 5,300). When `lca` starts Ollama it
+  keeps the model loaded for 30 minutes after the last question, so pauses do not cost a
+  reload (`ollama stop lca-coder` frees the memory at once; if the Ollama app was already
+  running, its own setting, 5 minutes by default, applies). Close other heavy apps, or
+  use `lca --light`.
+- **"No model is available for session"** (older versions of this repo): fixed. OpenCode's
+  built-in Ollama provider listed models only after asking Ollama in the background, so
+  the first question could arrive before the list. The config now names the models up
+  front.
 - **It asks permission for a command**: expected for commands not on the allow-list in
   `config/opencode.jsonc`. Approve once, or add a rule there.
 - **Answers look wrong**: a 9B model is far below cloud models on hard, multi-file

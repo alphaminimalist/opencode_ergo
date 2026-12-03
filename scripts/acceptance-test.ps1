@@ -15,6 +15,8 @@ Copy-Item -Recurse (Join-Path $LcaHome "examples\$example") $W
 Set-Location $W
 git init -q; git add -A; git -c user.name=lca -c user.email=lca@localhost -c commit.gpgsign=false commit -qm 'buggy baseline'
 $testCmd = if ($Java) { { mvn -o -q -B test } } else { { go test ./... } }
+# Maven's generic help lines hide the failing assertion; leave them out of the excerpt.
+$noise = '^(Picked up|\[INFO\])|^\[ERROR\] *$|Help 1|-e switch|-X switch|dump files|For more information|individual test results'
 $sid = 'ses_lcaaccept' + (Get-Date -Format yyyyMMddHHmmss) + (-join ((97..122) | Get-Random -Count 3 | ForEach-Object { [char]$_ }))
 
 Hr 'Network'
@@ -23,7 +25,7 @@ catch { Write-Host 'Internet unreachable: OK (offline).' }
 Write-Host "Project copy: $W`nSession:      $sid"
 
 Hr 'Before'
-& $testCmd 2>&1 | Select-Object -Last 8
+& $testCmd 2>&1 | Where-Object { "$_" -notmatch $noise } | Select-Object -Last 8
 
 $t0 = Get-Date
 Hr 'Q1 (Explain mode): Why is this test failing?'
@@ -44,7 +46,7 @@ Hr 'Diff'
 git --no-pager diff
 
 Hr 'After (run by this script, not by the model)'
-& $testCmd 2>&1 | Select-Object -Last 8
+& $testCmd 2>&1 | Where-Object { "$_" -notmatch $noise } | Select-Object -Last 8
 $rc = $LASTEXITCODE
 if ($rc -eq 0) { Write-Host 'RESULT: tests pass' -ForegroundColor Green } else { Write-Host "RESULT: tests still fail (exit $rc)" -ForegroundColor Red }
 

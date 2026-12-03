@@ -30,6 +30,9 @@ if curl -fsS "http://$OLLAMA_ADDR/api/version" >/dev/null 2>&1; then
   if [ -n "${LCA_MODEL_TAG:-}" ]; then
     curl -fsS "http://$OLLAMA_ADDR/api/show" -d "{\"model\":\"$LCA_MODEL_TAG\"}" >/dev/null 2>&1 \
       && ok "model $LCA_MODEL_TAG is on disk" || bad "model $LCA_MODEL_TAG missing: rerun setup while online"
+    if curl -fsS "http://$OLLAMA_ADDR/api/show" -d "{\"model\":\"$LCA_MODEL_TAG\"}" 2>/dev/null | grep -q '"vision"'; then
+      info "model includes the unused image encoder (0.6-0.9 GB more memory); rerun setup to build the text-only alias"
+    fi
   fi
 else
   info "Ollama is not running now (lca starts it automatically)"

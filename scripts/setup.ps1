@@ -3,13 +3,14 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 #   ... -Check             only print the hardware report and recommendation
 #   ... -ModelProfile light     force a profile: coder | coder-64k | light
+#   ... -WithLight         also install the light fallback used by `lca --light`
 #   ... -Restore FILE      reinstall using settings saved by `scripts\settings.ps1 export`
 #   ... -NoPath            do not add `lca` to your user PATH
 #
 # Safe to rerun: it reuses what is already installed and downloads nothing twice.
 # It records what it installed in .lca\installed.env so `uninstall.ps1 -Purge`
 # removes exactly that and nothing you had before.
-param([switch]$Check, [string]$ModelProfile = '', [string]$Restore = '', [switch]$NoPath)
+param([switch]$Check, [string]$ModelProfile = '', [string]$Restore = '', [switch]$NoPath, [switch]$WithLight)
 $ErrorActionPreference = 'Stop'
 $LcaHome = Split-Path -Parent $PSScriptRoot
 $State = Join-Path $LcaHome '.lca'
@@ -44,12 +45,12 @@ $drive = Get-PSDrive -Name ($env:USERPROFILE.Substring(0, 1))
 $freeGB = [math]::Floor($drive.Free / 1GB)
 $budget = $ramGB - $ReserveGB
 if (-not $ModelProfile) {
-  # Measured memory use (model + context): coder 7.4 GB, coder-64k 8.9 GB, light 3.7 GB.
+  # Measured memory use (model + context, text-only alias): coder 6.6 GB, coder-64k 7.6 GB, light 3.7 GB.
   if ($ramGB -ge 24) { $ModelProfile = 'coder-64k' } elseif ($budget -ge 7) { $ModelProfile = 'coder' } else { $ModelProfile = 'light' }
 }
 switch ($ModelProfile) {
-  'coder'     { $base = 'mimo-v2.6:9b'; $tag = 'lca-coder';     $needGB = 9; $desc = 'MiMo V2.6 9B, Q4_K_M, 32k context (about 7.4 GB in memory)' }
-  'coder-64k' { $base = 'mimo-v2.6:9b'; $tag = 'lca-coder-64k'; $needGB = 9; $desc = 'MiMo V2.6 9B, Q4_K_M, 64k context (about 8.9 GB in memory)' }
+  'coder'     { $base = 'mimo-v2.6:9b'; $tag = 'lca-coder';     $needGB = 9; $desc = 'MiMo V2.6 9B, Q4_K_M, 32k context (about 6.6 GB in memory)' }
+  'coder-64k' { $base = 'mimo-v2.6:9b'; $tag = 'lca-coder-64k'; $needGB = 9; $desc = 'MiMo V2.6 9B, Q4_K_M, 64k context (about 7.6 GB in memory)' }
   'light'     { $base = 'bonsai-2:9b';  $tag = 'lca-light';     $needGB = 5; $desc = 'Bonsai 2 9B, ternary weights, 32k context (about 3.7 GB in memory)' }
   default     { Fail "unknown profile '$ModelProfile' (use coder, coder-64k or light)" }
 }
@@ -63,6 +64,7 @@ Write-Host ("  Free disk     : {0} GB on {1}:" -f $freeGB, $drive.Name)
 Say "Recommendation: profile '$ModelProfile'"
 Write-Host "  $desc"
 if ($Check) { exit 0 }
+if ($WithLight -and $ModelProfile -ne 'light') { $needGB += 4 }
 if ($freeGB -lt $needGB) { Fail "need about $needGB GB free disk for the model; only $freeGB GB free" }
 
 # What existed before the first setup run (used by uninstall -Purge).
@@ -110,14 +112,48 @@ if (-not (OllamaUp)) {
 if (-not (OllamaUp)) { Fail "Ollama is not answering on $OllamaAddr" }
 
 # ---------------------------------------------------------------- model
+# InstallModel BASE TAG: download BASE (once) and create the lca alias TAG from it.
+function InstallModel($base, $tag) {
+  $key = 'PULLED_' + ($base -replace '[^A-Za-z0-9]', '_')
+  $haveModel = $true
+  try { Invoke-RestMethod "http://$OllamaAddr/api/show" -Method Post -Body (@{ model = $base } | ConvertTo-Json) -ContentType 'application/json' | Out-Null } catch { $haveModel = $false }
+  MSet $key ([int](-not $haveModel))
+  ollama pull $base
+  if ($LASTEXITCODE -ne 0) { Fail "could not download $base" }
+  # Make the alias text-only. The base model also ships an image encoder that takes 0.6-0.9
+  # GB of memory and is never used for code: keep the weights (the first FROM line),
+  # leave the encoder out, and add our settings (context size) from models\$tag.Modelfile.
+  # If that fails for any reason, fall back to the plain alias, which includes the encoder.
+  New-Item -ItemType Directory -Force $State | Out-Null
+  $mf = Join-Path $State "$tag.Modelfile"
+  $ok = $false
+  try {
+    $shown = @(ollama show --modelfile $base)
+    if ($LASTEXITCODE -eq 0) {
+      $seen = $false
+      $lines = foreach ($l in $shown) { if ($l -match '^FROM ') { if ($seen) { continue }; $seen = $true }; $l }
+      $lines += Get-Content (Join-Path $LcaHome "models\$tag.Modelfile") | Where-Object { $_ -notmatch '^\s*(#|FROM\s)' }
+      [IO.File]::WriteAllLines($mf, [string[]]$lines, (New-Object Text.UTF8Encoding $false))
+      ollama create $tag -f $mf
+      if ($LASTEXITCODE -eq 0) {
+        $caps = (Invoke-RestMethod "http://$OllamaAddr/api/show" -Method Post -Body (@{ model = $tag } | ConvertTo-Json) -ContentType 'application/json').capabilities
+        $ok = $caps -contains 'tools'
+      }
+    }
+  } catch { $ok = $false }
+  Remove-Item -Force $mf -ErrorAction SilentlyContinue
+  if ($ok) { Write-Host "  created $tag without the unused image encoder" }
+  else {
+    Write-Host '  could not build the text-only alias; creating the standard one'
+    ollama create $tag -f (Join-Path $LcaHome "models\$tag.Modelfile")
+  }
+}
 Say "Model: $base (only this model is downloaded)"
-$key = 'PULLED_' + ($base -replace '[^A-Za-z0-9]', '_')
-$haveModel = $true
-try { Invoke-RestMethod "http://$OllamaAddr/api/show" -Method Post -Body (@{ model = $base } | ConvertTo-Json) -ContentType 'application/json' | Out-Null } catch { $haveModel = $false }
-MSet $key ([int](-not $haveModel))
-ollama pull $base
-if ($LASTEXITCODE -ne 0) { Fail "could not download $base" }
-ollama create $tag -f (Join-Path $LcaHome "models\$tag.Modelfile")
+InstallModel $base $tag
+if ($WithLight -and $tag -ne 'lca-light') {
+  Say 'Light fallback for lca --light: bonsai-2:9b'
+  InstallModel 'bonsai-2:9b' 'lca-light'
+}
 
 # ---------------------------------------------------------------- OpenCode
 Say "OpenCode $OpenCodeVersion"
@@ -142,10 +178,10 @@ New-Item -ItemType Directory -Force $State | Out-Null
 "LCA_PROFILE=$ModelProfile`nLCA_MODEL_TAG=$tag" | Set-Content -Encoding ASCII (Join-Path $State 'profile.env')
 
 Say 'Checking OpenCode can see the local model'
-$env:LCA_MODEL = "ollama/$tag"; $env:OPENCODE_CONFIG = Join-Path $LcaHome 'config\opencode.jsonc'
+$env:LCA_MODEL = "local/$tag"; $env:OPENCODE_CONFIG = Join-Path $LcaHome 'config\opencode.jsonc'
 $env:OPENCODE_DISABLE_AUTOUPDATE = '1'; $env:OPENCODE_DISABLE_MODELS_FETCH = '1'; $env:OPENCODE_DISABLE_FREE_MODELS = '1'
-if ((opencode models --standalone) -match [regex]::Escape("ollama/$tag")) { Write-Host "  OpenCode lists ollama/$tag" }
-else { Write-Host "WARNING: OpenCode did not list ollama/$tag; run: lca doctor" -ForegroundColor Yellow }
+if ((opencode models --standalone) -match [regex]::Escape("local/$tag")) { Write-Host "  OpenCode lists local/$tag" }
+else { Write-Host "WARNING: OpenCode did not list local/$tag; run: lca doctor" -ForegroundColor Yellow }
 
 if (-not $NoPath) {
   $bin = Join-Path $LcaHome 'bin'
