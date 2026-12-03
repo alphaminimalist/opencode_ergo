@@ -1,0 +1,137 @@
+{
+  // Local Coding Assistant: OpenCode configuration.
+  // Loaded by the `lca` launcher through OPENCODE_CONFIG, so nothing is written
+  // to your global OpenCode settings. Everything runs against Ollama on
+  // 127.0.0.1 only.
+  "$schema": "https://opencode.ai/config.json",
+
+  // The launcher sets LCA_MODEL from the profile chosen at setup time.
+  "model": "{env:LCA_MODEL}",
+  "default_agent": "explain",
+
+  // Offline and private: no sharing, no web search, no update checks.
+  "share": "disabled",
+  "websearch": false,
+  "update": "disable",
+
+  // Only the local Ollama provider may be used. Any other provider
+  // (cloud or "free" hosted models) is refused, so there is no cloud fallback.
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "ollama", "effect": "allow" }
+  ],
+
+  "providers": {
+    "ollama": {
+      "name": "Ollama (local)",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11434/v1",
+        // CPU-only machines can take minutes to read a long prompt.
+        "timeout": false,
+        "headerTimeout": false,
+        "chunkTimeout": false
+      },
+      "models": {
+        "lca-coder": {
+          "modelID": "lca-coder:latest",
+          "name": "MiMo V2.6 9B Q4_K_M (32k context)",
+          "limit": { "context": 32768, "output": 8192 },
+          // Thinking mode makes every step several times slower on a laptop.
+          "body": { "reasoning_effort": "none" }
+        },
+        "lca-coder-64k": {
+          "modelID": "lca-coder-64k:latest",
+          "name": "MiMo V2.6 9B Q4_K_M (64k context)",
+          "limit": { "context": 65536, "output": 8192 },
+          "body": { "reasoning_effort": "none" }
+        },
+        "lca-light": {
+          "modelID": "lca-light:latest",
+          "name": "Bonsai 2 9B ternary (32k context, light)",
+          "limit": { "context": 32768, "output": 8192 },
+          "body": { "reasoning_effort": "none" }
+        }
+      }
+    }
+  },
+
+  // Rules for every agent. The last matching rule wins.
+  "permissions": [
+    // No network tools, no code-mode JavaScript (it has fetch), no subagents,
+    // no image generation.
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" },
+    { "action": "execute", "resource": "*", "effect": "deny" },
+    { "action": "subagent", "resource": "*", "effect": "deny" },
+    { "action": "generate_image", "resource": "*", "effect": "deny" },
+    // Ask before touching anything outside the project folder.
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    // Shell: ask by default; allow common read-only and build/test commands.
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "go test *", "effect": "allow" },
+    { "action": "shell", "resource": "go vet *", "effect": "allow" },
+    { "action": "shell", "resource": "go build *", "effect": "allow" },
+    { "action": "shell", "resource": "mvn test *", "effect": "allow" },
+    { "action": "shell", "resource": "mvn -o test *", "effect": "allow" },
+    { "action": "shell", "resource": "mvn -q test *", "effect": "allow" },
+    { "action": "shell", "resource": "./mvnw test *", "effect": "allow" },
+    { "action": "shell", "resource": "./mvnw -o test *", "effect": "allow" },
+    { "action": "shell", "resource": "gradle test *", "effect": "allow" },
+    { "action": "shell", "resource": "gradle --offline test *", "effect": "allow" },
+    { "action": "shell", "resource": "./gradlew test *", "effect": "allow" },
+    { "action": "shell", "resource": "./gradlew --offline test *", "effect": "allow" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "git -C * status *", "effect": "allow" },
+    { "action": "shell", "resource": "git -C * diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git -C * log *", "effect": "allow" },
+    // Read-only helpers small models like to chain (for example `pwd && ls`).
+    { "action": "shell", "resource": "pwd *", "effect": "allow" },
+    { "action": "shell", "resource": "cd *", "effect": "allow" },
+    { "action": "shell", "resource": "ls *", "effect": "allow" },
+    { "action": "shell", "resource": "cat *", "effect": "allow" },
+    { "action": "shell", "resource": "head *", "effect": "allow" },
+    { "action": "shell", "resource": "tail *", "effect": "allow" },
+    { "action": "shell", "resource": "wc *", "effect": "allow" },
+    { "action": "shell", "resource": "grep *", "effect": "allow" },
+    // Any redirection (`>`, `>>`, heredoc into a file) can write files, so it
+    // needs approval even for allowed commands like `cat`. Exception: `2>&1` on
+    // build/test commands, which only merges error output.
+    { "action": "shell", "resource": "*>*", "effect": "ask" },
+    { "action": "shell", "resource": "*tee *", "effect": "ask" },
+    { "action": "shell", "resource": "go test * 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "go vet * 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "go build * 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "mvn * test* 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "./mvnw * test* 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "gradle * test* 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "./gradlew * test* 2>&1", "effect": "allow" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git -C * push *", "effect": "deny" }
+  ],
+
+  "agents": {
+    "explain": {
+      "description": "Read-only help: explains code, runs tests, proposes fixes without editing",
+      "mode": "primary",
+      "color": "#2E86DE",
+      "system": "{file:./prompts/explain.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "edit": {
+      "description": "Makes changes you approve, then reruns tests",
+      "mode": "primary",
+      "color": "#E67E22",
+      "system": "{file:./prompts/edit.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "ask" }
+      ]
+    },
+    // Keep the agent switcher to the two modes above.
+    "build": { "hidden": true },
+    "plan": { "hidden": true }
+  }
+}

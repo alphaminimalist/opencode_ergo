@@ -1,0 +1,12 @@
+# Per-machine state written by setup (chosen profile, Ollama log)
+.lca/
+
+# Build output from the examples
+examples/java-average/target/
+*.class
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
