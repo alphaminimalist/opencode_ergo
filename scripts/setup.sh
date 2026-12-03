@@ -4,6 +4,7 @@
 #   scripts/setup.sh                        detect hardware, install, download the recommended model
 #   scripts/setup.sh --check                only print the hardware report and recommendation
 #   scripts/setup.sh --profile light        force a profile: coder | coder-64k | light
+#   scripts/setup.sh --with-light           also install the light fallback used by `lca --light`
 #   scripts/setup.sh --restore FILE         reinstall using settings saved by `scripts/settings.sh export`
 #   scripts/setup.sh --no-path              do not add `lca` to your PATH
 #
@@ -19,14 +20,15 @@ OPENCODE_VERSION="2.4.4"
 OLLAMA_ADDR="127.0.0.1:11434"
 RESERVE_GB=8   # kept free for the OS, your editor/IDE and a Java or Go build
 
-PROFILE=""; CHECK_ONLY=0; ADD_PATH=1; RESTORE=""
+PROFILE=""; CHECK_ONLY=0; ADD_PATH=1; RESTORE=""; WITH_LIGHT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK_ONLY=1 ;;
     --profile) PROFILE="${2:-}"; shift ;;
     --restore) RESTORE="${2:-}"; shift ;;
     --no-path) ADD_PATH=0 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --with-light) WITH_LIGHT=1 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -69,14 +71,14 @@ FREE_GB=$(( $(df -Pk "$HOME" | awk 'NR==2{print $4}') / 1048576 ))
 BUDGET_GB=$(( RAM_GB - RESERVE_GB ))
 
 if [ -z "$PROFILE" ]; then
-  # Measured memory use (model + context): coder 7.4 GB, coder-64k 8.9 GB, light 3.7 GB.
+  # Measured memory use (model + context, text-only alias): coder 6.6 GB, coder-64k 7.6 GB, light 3.7 GB.
   if   [ "$RAM_GB" -ge 24 ]; then PROFILE="coder-64k"
   elif [ "$BUDGET_GB" -ge 7 ]; then PROFILE="coder"
   else PROFILE="light"; fi
 fi
 case "$PROFILE" in
-  coder)     BASE="mimo-v2.6:9b"; TAG="lca-coder";     NEED_GB=9;  DESC="MiMo V2.6 9B, Q4_K_M, 32k context (about 7.4 GB in memory)" ;;
-  coder-64k) BASE="mimo-v2.6:9b"; TAG="lca-coder-64k"; NEED_GB=9;  DESC="MiMo V2.6 9B, Q4_K_M, 64k context (about 8.9 GB in memory)" ;;
+  coder)     BASE="mimo-v2.6:9b"; TAG="lca-coder";     NEED_GB=9;  DESC="MiMo V2.6 9B, Q4_K_M, 32k context (about 6.6 GB in memory)" ;;
+  coder-64k) BASE="mimo-v2.6:9b"; TAG="lca-coder-64k"; NEED_GB=9;  DESC="MiMo V2.6 9B, Q4_K_M, 64k context (about 7.6 GB in memory)" ;;
   light)     BASE="bonsai-2:9b";  TAG="lca-light";     NEED_GB=5;  DESC="Bonsai 2 9B, ternary weights, 32k context (about 3.7 GB in memory)" ;;
   *) die "unknown profile '$PROFILE' (use coder, coder-64k or light)" ;;
 esac
@@ -90,6 +92,7 @@ printf '  Free disk     : %s GB in %s\n' "$FREE_GB" "$HOME"
 say "Recommendation: profile '$PROFILE'"
 printf '  %s\n' "$DESC"
 [ "$CHECK_ONLY" = 1 ] && exit 0
+[ "$WITH_LIGHT" = 1 ] && [ "$PROFILE" != light ] && NEED_GB=$(( NEED_GB + 4 ))
 [ "$FREE_GB" -ge "$NEED_GB" ] || die "need about $NEED_GB GB free disk for the model; only $FREE_GB GB free"
 
 # What existed before the first setup run (used by uninstall --purge).
@@ -142,12 +145,36 @@ fi
 curl -fsS "http://$OLLAMA_ADDR/api/version" >/dev/null 2>&1 || die "Ollama is not answering on $OLLAMA_ADDR"
 
 # ---------------------------------------------------------------- model
+# install_model BASE TAG: download BASE (once) and create the lca alias TAG from it.
+install_model() {
+  local base="$1" tag="$2" key mf
+  # PULLED_<model>=1 means setup downloaded it, so a purge may delete it.
+  key="PULLED_$(printf '%s' "$base" | tr -c 'A-Za-z0-9' '_')"
+  if curl -fsS "http://$OLLAMA_ADDR/api/show" -d "{\"model\":\"$base\"}" >/dev/null 2>&1; then mset "$key" 0; else mset "$key" 1; fi
+  ollama pull "$base"
+  # Make the alias text-only. The base model also ships an image encoder that takes 0.6-0.9 GB
+  # of memory and is never used for code: keep the weights (the first FROM line), leave the
+  # encoder out, and add our settings (context size) from models/$tag.Modelfile.
+  # If that fails for any reason, fall back to the plain alias, which includes the encoder.
+  mkdir -p "$STATE"
+  mf="$STATE/$tag.Modelfile"
+  if ollama show --modelfile "$base" | awk '/^FROM /{if(seen++)next} {print}' >"$mf" \
+    && grep -v -E '^[[:space:]]*(#|FROM[[:space:]])' "$LCA_HOME/models/$tag.Modelfile" >>"$mf" \
+    && ollama create "$tag" -f "$mf" \
+    && curl -fsS "http://$OLLAMA_ADDR/api/show" -d "{\"model\":\"$tag\"}" | grep -q '"tools"'; then
+    echo "  created $tag without the unused image encoder"
+  else
+    echo "  could not build the text-only alias; creating the standard one"
+    ollama create "$tag" -f "$LCA_HOME/models/$tag.Modelfile"
+  fi
+  rm -f "$mf"
+}
 say "Model: $BASE (only this model is downloaded)"
-# PULLED_<model>=1 means setup downloaded it, so a purge may delete it.
-KEY="PULLED_$(printf '%s' "$BASE" | tr -c 'A-Za-z0-9' '_')"
-if curl -fsS "http://$OLLAMA_ADDR/api/show" -d "{\"model\":\"$BASE\"}" >/dev/null 2>&1; then mset "$KEY" 0; else mset "$KEY" 1; fi
-ollama pull "$BASE"
-ollama create "$TAG" -f "$LCA_HOME/models/$TAG.Modelfile"
+install_model "$BASE" "$TAG"
+if [ "$WITH_LIGHT" = 1 ] && [ "$TAG" != lca-light ]; then
+  say "Light fallback for lca --light: bonsai-2:9b"
+  install_model bonsai-2:9b lca-light
+fi
 
 # ---------------------------------------------------------------- OpenCode
 say "OpenCode $OPENCODE_VERSION"
@@ -172,10 +199,10 @@ chmod +x "$LCA_HOME/bin/lca" "$LCA_HOME/scripts/"*.sh
 
 # First OpenCode start while online, so anything it prepares on first use is in place.
 say "Checking OpenCode can see the local model"
-LCA_MODEL="ollama/$TAG" OPENCODE_CONFIG="$LCA_HOME/config/opencode.jsonc" \
+LCA_MODEL="local/$TAG" OPENCODE_CONFIG="$LCA_HOME/config/opencode.jsonc" \
   OPENCODE_DISABLE_AUTOUPDATE=1 OPENCODE_DISABLE_MODELS_FETCH=1 OPENCODE_DISABLE_FREE_MODELS=1 \
-  opencode models --standalone | grep -q "ollama/$TAG" && echo "  OpenCode lists ollama/$TAG" \
-  || warn "OpenCode did not list ollama/$TAG; run: $LCA_HOME/bin/lca doctor"
+  opencode models --standalone | grep -q "local/$TAG" && echo "  OpenCode lists local/$TAG" \
+  || warn "OpenCode did not list local/$TAG; run: $LCA_HOME/bin/lca doctor"
 
 if [ "$ADD_PATH" = 1 ]; then
   say "Adding the lca command"

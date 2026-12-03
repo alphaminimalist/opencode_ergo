@@ -27,7 +27,11 @@ if ($up) {
   if ($listen -and ($listen | Where-Object { $_ -notin @('127.0.0.1', '::1') })) { Bad "Ollama listens on $($listen -join ', '); remove OLLAMA_HOST=0.0.0.0 so it binds 127.0.0.1 only" }
   elseif ($listen) { Ok "bound to localhost only ($($listen -join ', '))" }
   if ($tag) {
-    try { Invoke-RestMethod "http://$OllamaAddr/api/show" -Method Post -Body (@{ model = $tag } | ConvertTo-Json) -ContentType 'application/json' | Out-Null; Ok "model $tag is on disk" }
+    try {
+      $show = Invoke-RestMethod "http://$OllamaAddr/api/show" -Method Post -Body (@{ model = $tag } | ConvertTo-Json) -ContentType 'application/json'
+      Ok "model $tag is on disk"
+      if ($show.capabilities -contains 'vision') { Info 'model includes the unused image encoder (0.6-0.9 GB more memory); rerun setup to build the text-only alias' }
+    }
     catch { Bad "model $tag missing: rerun setup while online" }
   }
 } else { Info 'Ollama is not running now (lca starts it automatically)' }

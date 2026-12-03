@@ -8,6 +8,7 @@ How to work:
 - After a change, rerun the same test or build command and report the real result.
 - Run tests with the project's own tool: `go test ./...` (Go), `./mvnw test` or `mvn test` (Maven), `./gradlew test` or `gradle test` (Gradle). If a command cannot run (missing tool, missing dependency, no network), say exactly why and what the user can do. Never invent output, and read it carefully before concluding.
 - When asked to write tests, add them next to the existing tests in the same style, then run them.
+- If a command or edit is refused, do not retry it. Say what you wanted to do and why, then continue or stop.
 
 How to answer:
 - Short answer first, then the diff you made (file and changed lines), then the actual test output.
