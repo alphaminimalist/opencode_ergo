@@ -161,12 +161,21 @@ localhost only).
 | Memory used by the model, `light` | 3.73 GB (was 4.32 GB) |
 | Prompt reading speed | 44–47 tokens/s |
 | Answer writing speed | ~3.4 tokens/s |
-| First step of a session (reads ~8,000 tokens of instructions + tool definitions) | ~3 minutes |
-| "Why is this test failing?" (ran `go test`, read 2 files, explained) | 417 s, correct root cause and fix |
-| "Apply the fix" in Edit mode (edit + rerun tests) | 324 s, one-line diff, tests pass |
-| "What edge case did we miss?" (same session) | correct answer: empty slice |
+| First step of a session | ~60 s now (fixed prompt ~1,800 tokens); was ~3 minutes (~5,300 tokens) |
+| **Java/Maven** "Why is this test failing?" (ran `mvn test`, read test + code, explained) | **314 s**, correct root cause (integer division) and fix |
+| **Java/Maven** "Apply the fix" in Edit mode (edit + rerun `mvn test`) | **244 s**, one-line diff, `BUILD SUCCESS`, confirmed by the script's own test run |
+| Go "Why is this test failing?" (earlier version of this repo, larger prompt) | 417 s, correct root cause and fix |
+| Go "Apply the fix" (earlier version) | 324 s, one-line diff, tests pass |
+| Go "What edge case did we miss?" (same session) | correct answer: empty slice |
 
-Acceptance-test diff produced by the assistant:
+Acceptance-test diffs produced by the assistant (Java, then Go):
+
+```diff
+     public static double average(List<Integer> values) {
+-        return sum(values) / values.size();
++        return sum(values) / (double) values.size();
+     }
+```
 
 ```diff
  func Average(values []int) float64 {
@@ -183,8 +192,15 @@ and `go test ./...` afterwards: `ok  example.com/go-average/stats`.
 - It can misread its own evidence: on the follow-up it said the empty case "panics",
   but after the fix it returns NaN; its own test output showed no panic. Check claims
   against the output it quotes.
-- When an action is refused it may retry it. The prompts now tell it not to; this has
-  not been re-measured with the real model.
+- When an action is refused it retries, even though the prompts tell it not to. In the
+  Java run's follow-up (Explain mode) it tried to apply a further change with the edit
+  tool and then with `cat > Stats.java <<EOF`; every attempt was refused and no file
+  changed. The 20-step limit caps how long this can go on.
+- OpenCode's read tool ends every partial read with "Output truncated. Continue reading
+  with offset: N". In one Java run the model took that literally and re-read lines
+  19-21 one at a time until the step limit, never applying the fix (11 minutes wasted).
+  The prompts now tell it to read whole files and that the notice is not an error; the
+  rerun read each file once and passed.
 
 ### Not yet verified
 
