@@ -164,6 +164,7 @@ localhost only).
 | First step of a session | ~60 s now (fixed prompt ~1,800 tokens); was ~3 minutes (~5,300 tokens) |
 | **Java/Maven** "Why is this test failing?" (ran `mvn test`, read test + code, explained) | **314 s**, correct root cause (integer division) and fix |
 | **Java/Maven** "Apply the fix" in Edit mode (edit + rerun `mvn test`) | **244 s**, one-line diff, `BUILD SUCCESS`, confirmed by the script's own test run |
+| **Java/Maven** "What edge case did we miss?" (same session, Explain mode) | 937 s; right edge case (empty list) but it said the result is `0.0` (it is `NaN`), and it spent most of the time trying to edit, which Explain mode refused |
 | Go "Why is this test failing?" (earlier version of this repo, larger prompt) | 417 s, correct root cause and fix |
 | Go "Apply the fix" (earlier version) | 324 s, one-line diff, tests pass |
 | Go "What edge case did we miss?" (same session) | correct answer: empty slice |
@@ -189,9 +190,9 @@ and `go test ./...` afterwards: `ok  example.com/go-average/stats`.
 **Known weaknesses seen in testing** (small local model):
 
 - It sometimes runs extra exploratory commands (`ls`, `git status`) before the test.
-- It can misread its own evidence: on the follow-up it said the empty case "panics",
-  but after the fix it returns NaN; its own test output showed no panic. Check claims
-  against the output it quotes.
+- It can misread its own evidence: on the follow-ups it said the empty case "panics"
+  (Go) or "returns 0.0" (Java); after the fix both return NaN. Check claims against the
+  output it quotes.
 - When an action is refused it retries, even though the prompts tell it not to. In the
   Java run's follow-up (Explain mode) it tried to apply a further change with the edit
   tool and then with `cat > Stats.java <<EOF`; every attempt was refused and no file
