@@ -1,0 +1,43 @@
+flowchart TB
+    setup["<b>Once, while online</b><br/>scripts/setup.sh<br/>(Windows: setup.ps1)<br/>installs Ollama and OpenCode,<br/>downloads one model"]:::once
+
+    subgraph pc["Your computer: every day, offline"]
+        you(["You, in any project folder"]):::user
+        launcher["bin/lca launcher"]:::agent
+        oc["<b>OpenCode 2.4.4</b><br/>Explain / Edit modes"]:::agent
+        ollama["<b>Ollama</b><br/>127.0.0.1:11434 only"]:::ai
+        model[("<b>lca-coder</b><br/>MiMo V2.6 9B Q4_K_M<br/>text-only, 32k context")]:::ai
+        proj[("Your project files")]:::files
+        build["go / mvn / gradle test<br/>git status / diff / log"]:::tools
+
+        you e1@-->|"lca"| launcher
+        launcher e2@-->|"starts if needed"| ollama
+        launcher e3@-->|"--standalone + this repo's config"| oc
+        oc e4@<-->|"local provider"| ollama
+        ollama e5@--- model
+        oc e6@-->|"read, glob, grep"| proj
+        oc e7@-->|"edit: Edit mode only,<br/>after you approve"| proj
+        oc e8@-->|"shell, checked by<br/>permission rules"| build
+        build e9@--> proj
+    end
+
+    setup e10@-.-> pc
+
+    net(("Internet")):::blocked
+    oc e11@-.-x|"cloud models, web search,<br/>web fetch, sharing,<br/>update checks: all off"| net
+    build e12@-.-x|"git push: always blocked<br/>curl, git pull: ask first"| net
+
+    classDef user fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef agent fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef ai fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef files fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef tools fill:#ccfbf1,stroke:#0d9488,stroke-width:2px,color:#134e4a
+    classDef once fill:#f1f5f9,stroke:#64748b,stroke-width:2px,stroke-dasharray:6 4,color:#1e293b
+    classDef blocked fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#7f1d1d
+    style pc fill:#f8fafc,stroke:#94a3b8,stroke-width:2px,color:#334155
+
+    class e1,e3,e4,e6,e8,e9 flow
+    class e2,e5 calm
+    class e7 approve
+    class e10 setupEdge
+    class e11,e12 cut
