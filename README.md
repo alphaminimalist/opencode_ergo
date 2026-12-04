@@ -16,6 +16,68 @@ Everyday use, in any project folder:
 lca
 ```
 
+## How it works
+
+Setup runs once while you are online. After that everything stays on your computer:
+`lca` starts a local model server (Ollama) and the agent (OpenCode), and the agent works
+on your project files through a small set of tools. Nothing it uses can reach the internet.
+
+```mermaid
+flowchart TB
+    setup["<b>Once, while online</b><br/>scripts/setup.sh<br/>(Windows: setup.ps1)<br/>installs Ollama and OpenCode,<br/>downloads one model"]
+
+    subgraph pc["Your computer: every day, offline"]
+        you(["You, in any project folder"]) -->|"lca"| launcher["bin/lca launcher"]
+        launcher -->|"starts if needed"| ollama["Ollama<br/>127.0.0.1:11434 only"]
+        launcher -->|"--standalone + this repo's config"| oc["OpenCode 2.4.4<br/>Explain / Edit modes"]
+        oc <-->|"local provider"| ollama
+        ollama --- model[("lca-coder<br/>MiMo V2.6 9B Q4_K_M<br/>text-only, 32k context")]
+        oc -->|"read, glob, grep"| proj[("Your project files")]
+        oc -->|"edit: Edit mode only,<br/>after you approve"| proj
+        oc -->|"shell, checked by<br/>permission rules"| build["go / mvn / gradle test<br/>git status / diff / log"]
+        build --> proj
+    end
+
+    setup -.-> pc
+
+    net(("Internet")):::blocked
+    oc -.-x|"cloud models, web search,<br/>web fetch, sharing,<br/>update checks: all off"| net
+    build -.-x|"git push: always blocked<br/>curl, git pull: ask first"| net
+
+    classDef blocked fill:#fde8e8,stroke:#c0392b,color:#7b241c
+```
+
+Each question runs as a loop. The model asks for a tool, the permission rules decide
+whether it runs, the real output goes back to the model, and it repeats until the model
+answers (at most 20 steps):
+
+```mermaid
+flowchart TD
+    q(["You ask a question"]) --> mode{"Which mode?"}
+    mode -->|"Explain (default)"| ro["Tools offered: read, glob,<br/>grep, shell. No editing."]
+    mode -->|"Edit (press Tab)"| rw["Same tools, plus<br/>edit and write"]
+    ro --> send
+    rw --> send
+    send["OpenCode sends the instructions,<br/>tools and conversation so far<br/>to the local model"] --> reply{"The model replies with"}
+    reply -->|"an answer"| done(["Short answer first,<br/>then the evidence (file, line,<br/>real output), then the fix"])
+    reply -->|"a tool call"| rules{"Permission rules<br/>(last match wins)"}
+    rules -->|"allow"| run["Runs on your machine:<br/>tests, file reads, git status / diff / log"]
+    rules -->|"ask"| you{"You approve?"}
+    rules -->|"deny"| no["Refused: git push,<br/>web access, editing in Explain mode"]
+    you -->|"yes"| run
+    you -->|"no"| no
+    run --> back["The real output goes back to the model"]
+    no --> back
+    back --> steps{"20 steps used<br/>for this question?"}
+    steps -->|"no"| send
+    steps -->|"yes"| done
+    done --> follow(["Ask a follow-up:<br/>same session, same memory"])
+    follow --> mode
+
+    ask_note["<b>Asks first:</b><br/>any other command,<br/>writing a file (> or tee),<br/>$(...), deletes, curl,<br/>every edit in Edit mode"]
+    ask_note -.- you
+```
+
 ## Setup (once, while online)
 
 Each script detects your OS, CPU, memory, GPU and free disk, picks a model profile,
