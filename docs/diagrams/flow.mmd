@@ -1,0 +1,58 @@
+flowchart TD
+    q(["You ask a question"]):::user
+    mode{"Which mode?"}:::decide
+    ro["<b>Explain</b> (default)<br/>read, glob, grep, shell<br/>no editing"]:::explain
+    rw["<b>Edit</b> (press Tab)<br/>the same tools,<br/>plus edit and write"]:::edit
+    send["OpenCode sends instructions,<br/>tools and the conversation<br/>to the local model"]:::agent
+    reply{"The model<br/>replies with"}:::decide
+    rules{"Permission rules<br/>(last match wins)"}:::decide
+    run["<b>Runs on your machine</b><br/>tests, file reads,<br/>git status / diff / log"]:::allow
+    approve{"You approve?"}:::ask
+    no["<b>Refused</b><br/>git push, web access,<br/>editing in Explain mode"]:::deny
+    back["The real output goes<br/>back to the model"]:::agent
+    steps{"20 steps used<br/>for this question?"}:::decide
+    done(["<b>Answer</b><br/>short answer first,<br/>then the evidence,<br/>then the fix"]):::answer
+    follow(["Ask a follow-up:<br/>same session, same memory"]):::user
+    note["<b>Asks first</b><br/>any other command,<br/>writing a file (> or tee),<br/>$(...), deletes, curl,<br/>every edit in Edit mode"]:::note
+
+    q f1@--> mode
+    mode f2@-->|"Explain"| ro
+    mode f3@-->|"Edit"| rw
+    ro f4@--> send
+    rw f5@--> send
+    send f6@--> reply
+    reply f7@-->|"an answer"| done
+    reply f8@-->|"a tool call"| rules
+    rules f9@-->|"allow"| run
+    rules f10@-->|"ask"| approve
+    rules f11@-->|"deny"| no
+    approve f12@-->|"yes"| run
+    approve f13@-->|"no"| no
+    run f14@--> back
+    no f15@--> back
+    back f16@--> steps
+    steps f17@-->|"no, keep going"| send
+    steps f18@-->|"yes"| done
+    done f19@--> follow
+    follow f20@--> mode
+    note f21@-.- approve
+
+    classDef user fill:#dbeafe,stroke:#2563eb,stroke-width:2px,color:#1e3a8a
+    classDef decide fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+    classDef agent fill:#f5f3ff,stroke:#8b5cf6,stroke-width:2px,color:#4c1d95
+    classDef explain fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0c4a6e
+    classDef edit fill:#ffedd5,stroke:#ea580c,stroke-width:2px,color:#7c2d12
+    classDef allow fill:#dcfce7,stroke:#16a34a,stroke-width:2px,color:#14532d
+    classDef ask fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#78350f
+    classDef deny fill:#fee2e2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d
+    classDef answer fill:#bbf7d0,stroke:#15803d,stroke-width:3px,color:#14532d
+    classDef note fill:#fffbeb,stroke:#f59e0b,stroke-width:1px,stroke-dasharray:4 3,color:#78350f
+
+    class f1,f4,f5,f6,f8,f16,f17,f19,f20 flow
+    class f2 toExplain
+    class f3 toEdit
+    class f9,f12,f14 allowEdge
+    class f10 askEdge
+    class f11,f13,f15 denyEdge
+    class f7,f18 answerEdge
+    class f21 noteEdge

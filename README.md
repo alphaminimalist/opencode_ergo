@@ -22,61 +22,22 @@ Setup runs once while you are online. After that everything stays on your comput
 `lca` starts a local model server (Ollama) and the agent (OpenCode), and the agent works
 on your project files through a small set of tools. Nothing it uses can reach the internet.
 
-```mermaid
-flowchart TB
-    setup["<b>Once, while online</b><br/>scripts/setup.sh<br/>(Windows: setup.ps1)<br/>installs Ollama and OpenCode,<br/>downloads one model"]
-
-    subgraph pc["Your computer: every day, offline"]
-        you(["You, in any project folder"]) -->|"lca"| launcher["bin/lca launcher"]
-        launcher -->|"starts if needed"| ollama["Ollama<br/>127.0.0.1:11434 only"]
-        launcher -->|"--standalone + this repo's config"| oc["OpenCode 2.4.4<br/>Explain / Edit modes"]
-        oc <-->|"local provider"| ollama
-        ollama --- model[("lca-coder<br/>MiMo V2.6 9B Q4_K_M<br/>text-only, 32k context")]
-        oc -->|"read, glob, grep"| proj[("Your project files")]
-        oc -->|"edit: Edit mode only,<br/>after you approve"| proj
-        oc -->|"shell, checked by<br/>permission rules"| build["go / mvn / gradle test<br/>git status / diff / log"]
-        build --> proj
-    end
-
-    setup -.-> pc
-
-    net(("Internet")):::blocked
-    oc -.-x|"cloud models, web search,<br/>web fetch, sharing,<br/>update checks: all off"| net
-    build -.-x|"git push: always blocked<br/>curl, git pull: ask first"| net
-
-    classDef blocked fill:#fde8e8,stroke:#c0392b,color:#7b241c
-```
+<p align="center">
+  <img src="docs/diagrams/map.svg" width="820" alt="System map. Once, while online: setup installs Ollama and OpenCode and downloads one model. Every day, offline: you run lca in a project folder; the launcher starts Ollama on 127.0.0.1 and OpenCode with this repo's config; OpenCode talks to the local model through Ollama, reads your project files, edits them only in Edit mode after you approve, and runs build, test and git commands checked by permission rules. The internet is cut off: cloud models, web search, web fetch, sharing and update checks are off, git push is always blocked, and curl or git pull ask first.">
+</p>
 
 Each question runs as a loop. The model asks for a tool, the permission rules decide
 whether it runs, the real output goes back to the model, and it repeats until the model
 answers (at most 20 steps):
 
-```mermaid
-flowchart TD
-    q(["You ask a question"]) --> mode{"Which mode?"}
-    mode -->|"Explain (default)"| ro["Tools offered: read, glob,<br/>grep, shell. No editing."]
-    mode -->|"Edit (press Tab)"| rw["Same tools, plus<br/>edit and write"]
-    ro --> send
-    rw --> send
-    send["OpenCode sends the instructions,<br/>tools and conversation so far<br/>to the local model"] --> reply{"The model replies with"}
-    reply -->|"an answer"| done(["Short answer first,<br/>then the evidence (file, line,<br/>real output), then the fix"])
-    reply -->|"a tool call"| rules{"Permission rules<br/>(last match wins)"}
-    rules -->|"allow"| run["Runs on your machine:<br/>tests, file reads, git status / diff / log"]
-    rules -->|"ask"| you{"You approve?"}
-    rules -->|"deny"| no["Refused: git push,<br/>web access, editing in Explain mode"]
-    you -->|"yes"| run
-    you -->|"no"| no
-    run --> back["The real output goes back to the model"]
-    no --> back
-    back --> steps{"20 steps used<br/>for this question?"}
-    steps -->|"no"| send
-    steps -->|"yes"| done
-    done --> follow(["Ask a follow-up:<br/>same session, same memory"])
-    follow --> mode
+<p align="center">
+  <img src="docs/diagrams/flow.svg" width="700" alt="Flowchart. You ask a question in Explain mode (read-only tools) or Edit mode (plus edit and write). OpenCode sends the instructions, tools and conversation to the local model. If the model answers, you get a short answer, the evidence and the fix. If it asks for a tool, the permission rules allow it (tests, file reads, git status, diff, log), ask you (any other command, file writes, deletes, curl, every edit in Edit mode) or deny it (git push, web access, editing in Explain mode). The real output goes back to the model, up to 20 steps, then the answer. Follow-ups continue the same session.">
+</p>
 
-    ask_note["<b>Asks first:</b><br/>any other command,<br/>writing a file (> or tee),<br/>$(...), deletes, curl,<br/>every edit in Edit mode"]
-    ask_note -.- you
-```
+<sub>Colours: purple is the main flow, green runs locally or is allowed, amber needs your
+approval, red is blocked. Moving dashes show the direction things flow. The pictures are
+generated from <a href="docs/diagrams/">docs/diagrams/*.mmd</a> by
+<code>node docs/diagrams/render.js</code>.</sub>
 
 ## Setup (once, while online)
 
@@ -394,6 +355,7 @@ scripts/settings.{sh,ps1}           save/restore settings (~/lca-settings.json)
 examples/go-average, java-average   tiny projects with a deliberate bug
 tests/run-tests.sh, run_tests.py    fast checks of permissions and sessions (no model)
 tests/mock_ollama.py                scripted stand-in for Ollama used by those checks
+docs/diagrams/                      README diagrams: Mermaid sources, render.js, animated SVGs
 ```
 
 ## Troubleshooting
