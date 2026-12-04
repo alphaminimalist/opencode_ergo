@@ -16,6 +16,29 @@ Everyday use, in any project folder:
 lca
 ```
 
+## How it works
+
+Setup runs once while you are online. After that everything stays on your computer:
+`lca` starts a local model server (Ollama) and the agent (OpenCode), and the agent works
+on your project files through a small set of tools. Nothing it uses can reach the internet.
+
+<p align="center">
+  <img src="docs/diagrams/map.svg" width="820" alt="System map. Once, while online: setup installs Ollama and OpenCode and downloads one model. Every day, offline: you run lca in a project folder; the launcher starts Ollama on 127.0.0.1 and OpenCode with this repo's config; OpenCode talks to the local model through Ollama, reads your project files, edits them only in Edit mode after you approve, and runs build, test and git commands checked by permission rules. The internet is cut off: cloud models, web search, web fetch, sharing and update checks are off, git push is always blocked, and curl or git pull ask first.">
+</p>
+
+Each question runs as a loop. The model asks for a tool, the permission rules decide
+whether it runs, the real output goes back to the model, and it repeats until the model
+answers (at most 20 steps):
+
+<p align="center">
+  <img src="docs/diagrams/flow.svg" width="700" alt="Flowchart. You ask a question in Explain mode (read-only tools) or Edit mode (plus edit and write). OpenCode sends the instructions, tools and conversation to the local model. If the model answers, you get a short answer, the evidence and the fix. If it asks for a tool, the permission rules allow it (tests, file reads, git status, diff, log), ask you (any other command, file writes, deletes, curl, every edit in Edit mode) or deny it (git push, web access, editing in Explain mode). The real output goes back to the model, up to 20 steps, then the answer. Follow-ups continue the same session.">
+</p>
+
+<sub>Colours: purple is the main flow, green runs locally or is allowed, amber needs your
+approval, red is blocked. Moving dashes show the direction things flow. The pictures are
+generated from <a href="docs/diagrams/">docs/diagrams/*.mmd</a> by
+<code>node docs/diagrams/render.js</code>.</sub>
+
 ## Setup (once, while online)
 
 Each script detects your OS, CPU, memory, GPU and free disk, picks a model profile,
@@ -349,6 +372,7 @@ scripts/settings.{sh,ps1}           save/restore settings (~/lca-settings.json)
 examples/go-average, java-average   tiny projects with a deliberate bug
 tests/run-tests.sh, run_tests.py    fast checks of permissions and sessions (no model)
 tests/mock_ollama.py                scripted stand-in for Ollama used by those checks
+docs/diagrams/                      README diagrams: Mermaid sources, render.js, animated SVGs
 ```
 
 ## Troubleshooting
